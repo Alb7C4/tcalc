@@ -1,0 +1,776 @@
+<title>Zegar kaskadowy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500&display=swap">
+
+<style>
+  :root {
+    color-scheme: light;
+
+    --bg:          #DCDAD5;
+    --ink:         #1B1917;
+    --ink-soft:    #56524C;
+    --ink-faint:   #8B857C;
+    --rule:        #C4C1B9;
+    --track:       #CFCCC4;
+    --track-hi:    #E7E4DD;
+    --focus:       #B8431F;
+
+    /* modul jest przedmiotem fizycznym - te same kolory w obu motywach */
+    --shell:       #1C1A1C;
+    --shell-edge:  #2E2B2E;
+    --face:        #0B0A0C;
+    --led:         #FF532B;
+    --led-dim:     #2C1A15;
+
+    --fade: 160ms;
+    --shift: 340ms;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg:        #131214;
+      --ink:       #E3DFD8;
+      --ink-soft:  #9B958B;
+      --ink-faint: #6C665E;
+      --rule:      #2C2A2D;
+      --track:     #201E22;
+      --track-hi:  #2C2930;
+      --focus:     #FF7A55;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg:        #131214;
+    --ink:       #E3DFD8;
+    --ink-soft:  #9B958B;
+    --ink-faint: #6C665E;
+    --rule:      #2C2A2D;
+    --track:     #201E22;
+    --track-hi:  #2C2930;
+    --focus:     #FF7A55;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    display: flex;
+    justify-content: center;
+    padding: clamp(20px, 5vw, 56px) clamp(16px, 4vw, 40px) 56px;
+  }
+
+  main { width: 100%; max-width: 720px; }
+
+  /* ---------- naglowek ---------- */
+
+  .eyebrow {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .17em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin: 0 0 6px;
+  }
+
+  h1 {
+    font-family: "IBM Plex Sans", system-ui, sans-serif;
+    font-size: clamp(22px, 4.4vw, 30px);
+    font-weight: 500;
+    letter-spacing: -.015em;
+    line-height: 1.2;
+    text-wrap: balance;
+    margin: 0 0 28px;
+  }
+
+  /* ---------- modul ---------- */
+
+  .module {
+    background: linear-gradient(180deg, var(--shell-edge), var(--shell));
+    border-radius: 14px;
+    padding: clamp(12px, 2.6vw, 20px);
+    box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 10px 26px -14px rgba(0,0,0,.7);
+  }
+
+  .face {
+    background: var(--face);
+    border-radius: 7px;
+    padding: clamp(16px, 3.6vw, 30px) clamp(10px, 2.4vw, 22px);
+    box-shadow: 0 2px 5px rgba(0,0,0,.55) inset;
+    overflow: hidden;
+  }
+
+  .display {
+    /* Proporcje w jednostkach --dh. Czyta je takze JS, zeby wyliczyc
+       rozmiar wypelniajacy ekran - stad jedno zrodlo prawdy. */
+    --u-digit: 0.5357;   /* 60/112  - szerokosc cyfry */
+    --u-colon: 0.2321;   /* 26/112  - szerokosc dwukropka */
+    --u-gap:   0.055;    /* odstep miedzy elementami */
+    --u-sec:   0.5;      /* skala sekund w ukladzie dwuwierszowym */
+    --u-break: 0.1;      /* odstep miedzy wierszami */
+
+    --dh: clamp(46px, 12.4vw, 122px);
+    --dh-sec: var(--dh);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 calc(var(--dh) * var(--u-gap));
+  }
+
+  .display[data-mode="below"] { --dh-sec: calc(var(--dh) * var(--u-sec)); }
+
+  .group { display: flex; align-items: center; gap: calc(var(--dh) * var(--u-gap)); }
+
+  .row-break { display: none; width: 100%; height: 0; }
+  .display[data-mode="below"] .row-break { display: block; height: calc(var(--dh) * var(--u-break)); }
+
+  .digit, .colon {
+    height: var(--dh);
+    width: calc(var(--dh) * var(--u-digit));
+    transition: height var(--shift) cubic-bezier(.4,0,.2,1),
+                width  var(--shift) cubic-bezier(.4,0,.2,1);
+    flex: none;
+  }
+
+  .colon { width: calc(var(--dh) * var(--u-colon)); }
+
+  .secs .digit { height: var(--dh-sec); width: calc(var(--dh-sec) * var(--u-digit)); }
+
+  /* dwukropek przed sekundami istnieje tylko w ukladzie w jednej linii */
+  .sep-sec {
+    transition: max-width var(--shift) ease, margin-left var(--shift) ease, opacity 180ms ease;
+    overflow: hidden;
+  }
+  .display[data-mode="inline"] .sep-sec { max-width: 4em; opacity: 1; }
+
+  /* sekundy zwijaja sie dopiero gdy wszystkie ich segmenty zgasna */
+  .secs {
+    transition: max-width var(--shift) ease, margin-left var(--shift) ease, opacity var(--shift) ease;
+    max-width: calc(var(--dh) * 1.3);
+    overflow: hidden;
+  }
+
+  /* Zwiniety element ma zerowa szerokosc, ale flexowy gap wokol niego zostaje.
+     Bez tego wysrodkowany zegar dryfuje w lewo i traci miejsce na skalowanie. */
+  .display:not([data-mode="inline"]) .sep-sec,
+  .secs.collapsed {
+    max-width: 0;
+    opacity: 0;
+    margin-left: calc(var(--dh) * var(--u-gap) * -1);
+  }
+
+  .dim  { fill: var(--led-dim); }
+  .lit  { fill: var(--led); opacity: 0; transition: opacity var(--fade) ease-out; }
+  .lit.on { opacity: 1; }
+  .glow { filter: drop-shadow(0 0 3px rgba(255, 96, 58, .62)); }
+
+  /* ---------- parametry ---------- */
+
+  .params { margin: 30px 0 0; }
+
+  .param {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    align-items: center;
+    gap: 8px 18px;
+    padding: 14px 0;
+    border-top: 1px solid var(--rule);
+  }
+
+  .param dt {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .15em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  .param dd { margin: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+  @media (max-width: 460px) {
+    .param { grid-template-columns: 1fr; }
+  }
+
+  .switch {
+    display: inline-flex;
+    background: var(--track);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .switch button, .nudge {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink-soft);
+    background: none;
+    border: 0;
+    border-radius: 6px;
+    padding: 7px 13px;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+
+  .switch button:hover, .nudge:not(:disabled):hover { color: var(--ink); background: var(--track-hi); }
+
+  .switch button[aria-pressed="true"] {
+    background: var(--track-hi);
+    color: var(--led);
+    box-shadow: 0 1px 2px rgba(0,0,0,.16);
+  }
+
+  .nudge {
+    background: var(--track);
+    min-width: 46px;
+    text-align: center;
+  }
+
+  .nudge:disabled { opacity: .38; cursor: default; }
+
+  .stepval {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 14px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    min-width: 5.4ch;
+    text-align: center;
+  }
+
+  :is(button):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* ---------- telemetria ---------- */
+
+  .telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    padding: 14px 0 0;
+    border-top: 1px solid var(--rule);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-faint);
+  }
+
+  .telemetry b { font-weight: 500; color: var(--ink-soft); }
+
+  /* ---------- stopka ---------- */
+
+  .note {
+    display: flex;
+    gap: 22px;
+    align-items: flex-start;
+    margin: 34px 0 0;
+    padding-top: 22px;
+    border-top: 1px solid var(--rule);
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+
+  .note p { margin: 0 0 10px; max-width: 56ch; }
+  .note p:last-child { margin-bottom: 0; }
+  .note code {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: .92em;
+    color: var(--ink);
+  }
+
+  .legend { flex: none; width: 92px; }
+  .legend svg { width: 100%; height: auto; display: block; }
+  .legend .pad { fill: var(--ink-faint); opacity: .45; }
+  .legend text {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 15px;
+    font-weight: 500;
+    fill: var(--ink-soft);
+  }
+  .legend figcaption {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 10px;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    text-align: center;
+    margin: 8px 0 0;
+  }
+
+  @media (max-width: 560px) {
+    .note { flex-direction: column-reverse; gap: 20px; }
+    .legend { width: 78px; align-self: center; }
+  }
+
+  /* ---------- tryb "tylko zegar" ---------- */
+
+  /* Pelny ekran to sam wyswietlacz na czerni - obudowa modulu i lico znikaja. */
+  body.solo {
+    padding: 0;
+    background: #000;
+    min-height: 100dvh;
+    align-items: stretch;
+  }
+  body.solo main { max-width: none; display: flex; }
+
+  body.solo .module {
+    background: none;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  body.solo .face {
+    background: #000;
+    border-radius: 0;
+    box-shadow: none;
+    /* czarne na czarnym, wiec niewidoczne - zostaje tylko po to,
+       zeby poswiata skrajnych segmentow nie obcinala sie o krawedz */
+    padding: clamp(4px, 1vw, 16px);
+  }
+
+  body.solo .eyebrow,
+  body.solo h1,
+  body.solo .params,
+  body.solo .telemetry,
+  body.solo .note { display: none; }
+
+  body.solo .module { flex: 1; display: flex; }
+  body.solo .face { flex: 1; display: flex; align-items: center; justify-content: center; }
+  /* Wartosc startowa; fitSolo() nadpisuje ja stylem inline po zmierzeniu pola. */
+  body.solo .display { --dh: min(14vw, 24vh); }
+
+  /* Rozmiar w solo jest wyliczany dla stanu docelowego, wiec animowany stan
+     posredni bywalby szerszy niz pole i obcinalby sie. Kaskada segmentow
+     (opacity) gra dalej - to ona jest tu istotna. */
+  body.solo .digit,
+  body.solo .colon,
+  body.solo .secs,
+  body.solo .sep-sec { transition: none; }
+
+  /* Na pelnym ekranie zgaszony segment ma zniknac calkowicie, a nie odcinac
+     sie ciemnym ksztaltem od tla - swieca tylko te zapalone. */
+  body.solo .dim { fill: transparent; }
+
+  .exit-solo {
+    position: fixed;
+    top: clamp(14px, 3vw, 26px);
+    right: clamp(14px, 3vw, 26px);
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: #8A837C;
+    background: rgba(255,255,255,.05);
+    border: 1px solid rgba(255,255,255,.11);
+    border-radius: 7px;
+    padding: 8px 13px;
+    cursor: pointer;
+    opacity: .3;
+    transition: opacity 180ms ease, color 180ms ease;
+  }
+
+  .exit-solo:hover, .exit-solo:focus-visible { opacity: 1; color: #DCD6CE; }
+
+  .booting *, .booting *::before { transition: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root { --fade: 0ms; --shift: 0ms; }
+    * { transition-duration: 0ms !important; }
+  }
+</style>
+
+<main>
+  <p class="eyebrow">HH : MM : SS &middot; 42 segmenty</p>
+  <h1>Zegar, który nigdy nie przełącza dwóch segmentów naraz</h1>
+
+  <div class="module">
+    <div class="face">
+      <div class="display" id="display" data-mode="inline" role="img" aria-label="Zegar siedmiosegmentowy">
+        <div class="group" id="grp-h"></div>
+        <div class="group" id="sep-hm"></div>
+        <div class="group" id="grp-m"></div>
+        <div class="group sep-sec" id="sep-ms"></div>
+        <div class="row-break" aria-hidden="true"></div>
+        <div class="group secs" id="grp-s"></div>
+      </div>
+    </div>
+  </div>
+
+  <dl class="params">
+    <div class="param">
+      <dt>Sekundy</dt>
+      <dd>
+        <div class="switch" id="modes" role="group" aria-label="Układ sekund">
+          <button type="button" data-mode="inline" aria-pressed="true">obok</button>
+          <button type="button" data-mode="below"  aria-pressed="false">pod spodem</button>
+          <button type="button" data-mode="hidden" aria-pressed="false">ukryte</button>
+        </div>
+      </dd>
+    </div>
+
+    <div class="param">
+      <dt>Widok</dt>
+      <dd>
+        <button type="button" class="nudge" id="solo">tylko zegar</button>
+        <span style="color: var(--ink-faint); font-size: 13px;">Esc wraca</span>
+      </dd>
+    </div>
+
+    <div class="param">
+      <dt>Krok</dt>
+      <dd>
+        <button type="button" class="nudge" id="slower" aria-label="Zwiększ krok o 25 ms">+25</button>
+        <span class="stepval" id="stepval">200 ms</span>
+        <button type="button" class="nudge" id="faster" aria-label="Zmniejsz krok o 25 ms">&minus;25</button>
+      </dd>
+    </div>
+  </dl>
+
+  <p class="telemetry">
+    <span><b id="t-rate">5,0</b> przełączeń/s</span>
+    <span>w kolejce <b id="t-pending">0</b>/42</span>
+    <span>ostatni <b id="t-last">&mdash;</b></span>
+  </p>
+
+  <div class="note">
+    <div>
+      <p>Zegar trzyma dwie tablice 42 bitów — co widać i co powinno być widać. Co jeden krok
+      losuje <em>jeden</em> segment z tych, które się rozjeżdżają, i przestawia tylko jego.
+      Cyfra nigdy nie zmienia się skokowo; przebudowuje się segment po segmencie.</p>
+      <p>Przy 200 ms budżet to 5 przełączeń na sekundę, a przeciętna zmiana sekundy potrzebuje
+      około 3,4 — dlatego przy gęstych przejściach (<code>19:59:59 → 20:00:00</code>) wyświetlacz
+      potrafi zostać sekundę w tyle i dogania w kolejnych taktach. Skróć krok, żeby trzymał
+      czas co do sekundy.</p>
+      <p>Ukrycie sekund też idzie tą samą drogą: segmenty gasną po jednym, a pole zwija się
+      dopiero, gdy zgaśnie ostatni.</p>
+    </div>
+    <figure class="legend">
+      <svg viewBox="-19 -17 98 143" aria-hidden="true">
+        <polygon class="pad" points="8,8 13,3 47,3 52,8 47,13 13,13"/>
+        <polygon class="pad" points="54,10 49,15 49,49 54,54 59,49 59,15"/>
+        <polygon class="pad" points="54,58 49,63 49,97 54,102 59,97 59,63"/>
+        <polygon class="pad" points="8,104 13,99 47,99 52,104 47,109 13,109"/>
+        <polygon class="pad" points="6,58 1,63 1,97 6,102 11,97 11,63"/>
+        <polygon class="pad" points="6,10 1,15 1,49 6,54 11,49 11,15"/>
+        <polygon class="pad" points="8,56 13,51 47,51 52,56 47,61 13,61"/>
+        <text x="30" y="-4"  text-anchor="middle">a</text>
+        <text x="65" y="37"  text-anchor="start">b</text>
+        <text x="65" y="85"  text-anchor="start">c</text>
+        <text x="30" y="122" text-anchor="middle">d</text>
+        <text x="-5" y="85"  text-anchor="end">e</text>
+        <text x="-5" y="37"  text-anchor="end">f</text>
+        <text x="65" y="61"  text-anchor="start">g</text>
+      </svg>
+      <figcaption>oznaczenia</figcaption>
+    </figure>
+  </div>
+</main>
+
+<button type="button" class="exit-solo" id="exitSolo" hidden>zamknij</button>
+
+<script>
+  var SHAPES = [
+    "8,8 13,3 47,3 52,8 47,13 13,13",          /* a */
+    "54,10 49,15 49,49 54,54 59,49 59,15",     /* b */
+    "54,58 49,63 49,97 54,102 59,97 59,63",    /* c */
+    "8,104 13,99 47,99 52,104 47,109 13,109",  /* d */
+    "6,58 1,63 1,97 6,102 11,97 11,63",        /* e */
+    "6,10 1,15 1,49 6,54 11,49 11,15",         /* f */
+    "8,56 13,51 47,51 52,56 47,61 13,61"       /* g */
+  ];
+  var SEG = ["a", "b", "c", "d", "e", "f", "g"];
+  var POS = ["H0", "H1", "M0", "M1", "S0", "S1"];
+  var MASKS = ["1111110", "0110000", "1101101", "1111001", "0110011",
+               "1011011", "1011111", "1110000", "1111111", "1111011"];
+
+  var TOTAL = 42;
+  var MIN_STEP = 25, MAX_STEP = 1000, DELTA = 25;
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  var shown = new Array(TOTAL).fill(false);
+  var wanted = new Array(TOTAL).fill(false);
+  var lit = new Array(TOTAL);
+  var mode = "inline";
+  var stepMs = 200;
+  var timer = null;
+
+  var display = document.getElementById("display");
+  var secsGroup = document.getElementById("grp-s");
+  var stepval = document.getElementById("stepval");
+  var faster = document.getElementById("faster");
+  var slower = document.getElementById("slower");
+  var tRate = document.getElementById("t-rate");
+  var tPending = document.getElementById("t-pending");
+  var tLast = document.getElementById("t-last");
+
+  function el(name, attrs) {
+    var node = document.createElementNS(SVG_NS, name);
+    for (var k in attrs) { node.setAttribute(k, attrs[k]); }
+    return node;
+  }
+
+  function buildDigit(index) {
+    var svg = el("svg", { viewBox: "0 0 60 112", "class": "digit" });
+    var dim = el("g", { "class": "dim" });
+    var on = el("g", { "class": "glow" });
+    for (var s = 0; s < 7; s++) {
+      dim.appendChild(el("polygon", { points: SHAPES[s] }));
+      var p = el("polygon", { points: SHAPES[s], "class": "lit" });
+      on.appendChild(p);
+      lit[index * 7 + s] = p;
+    }
+    svg.appendChild(dim);
+    svg.appendChild(on);
+    return svg;
+  }
+
+  function buildColon() {
+    var svg = el("svg", { viewBox: "0 0 26 112", "class": "colon" });
+    var g = el("g", { "class": "glow" });
+    [37.5, 77.5].forEach(function (cy) {
+      g.appendChild(el("circle", { cx: 13, cy: cy, r: 5.5, "class": "lit on" }));
+    });
+    svg.appendChild(g);
+    return svg;
+  }
+
+  function build() {
+    var groups = ["grp-h", "grp-m", "grp-s"];
+    for (var g = 0; g < 3; g++) {
+      var host = document.getElementById(groups[g]);
+      host.appendChild(buildDigit(g * 2));
+      host.appendChild(buildDigit(g * 2 + 1));
+    }
+    document.getElementById("sep-hm").appendChild(buildColon());
+    document.getElementById("sep-ms").appendChild(buildColon());
+  }
+
+  function refreshWanted() {
+    var now = new Date();
+    var d = [
+      Math.floor(now.getHours() / 10), now.getHours() % 10,
+      Math.floor(now.getMinutes() / 10), now.getMinutes() % 10,
+      Math.floor(now.getSeconds() / 10), now.getSeconds() % 10
+    ];
+    for (var i = 0; i < 6; i++) {
+      var blank = (mode === "hidden" && i >= 4);
+      var mask = MASKS[d[i]];
+      for (var s = 0; s < 7; s++) {
+        wanted[i * 7 + s] = blank ? false : mask.charAt(s) === "1";
+      }
+    }
+  }
+
+  function tick() {
+    refreshWanted();
+
+    var stale = [];
+    for (var i = 0; i < TOTAL; i++) {
+      if (shown[i] !== wanted[i]) { stale.push(i); }
+    }
+
+    var pending = stale.length;
+    if (pending) {
+      var idx = stale[Math.floor(Math.random() * pending)];
+      shown[idx] = wanted[idx];
+      lit[idx].classList.toggle("on", shown[idx]);
+      tLast.textContent = POS[Math.floor(idx / 7)] + "·" + SEG[idx % 7] +
+                          " " + (shown[idx] ? "▲" : "▼");
+      pending -= 1;
+    }
+
+    tPending.textContent = pending;
+    announce();
+    syncCollapse();
+    timer = setTimeout(tick, stepMs);
+  }
+
+  /* Sekundy zwijaja sie dopiero po zgaszeniu ostatniego wlasnego segmentu. */
+  function syncCollapse() {
+    var collapse = (mode === "hidden");
+    if (collapse) {
+      for (var i = 28; i < TOTAL; i++) {
+        if (shown[i]) { collapse = false; break; }
+      }
+    }
+    if (secsGroup.classList.contains("collapsed") !== collapse) {
+      secsGroup.classList.toggle("collapsed", collapse);
+      fitSolo();
+    }
+  }
+
+  var spoken = "";
+
+  /* Czytnik ekranu dostaje czas faktycznie wyswietlony, nie systemowy. */
+  function announce() {
+    var text = "";
+    for (var d = 0; d < (mode === "hidden" ? 4 : 6); d++) {
+      var found = "?";
+      for (var n = 0; n < 10; n++) {
+        var hit = true;
+        for (var s = 0; s < 7; s++) {
+          if (shown[d * 7 + s] !== (MASKS[n].charAt(s) === "1")) { hit = false; break; }
+        }
+        if (hit) { found = String(n); break; }
+      }
+      text += found + (d === 1 || d === 3 ? ":" : "");
+    }
+    if (text !== spoken) {
+      spoken = text;
+      display.setAttribute("aria-label", "Godzina " + text);
+    }
+  }
+
+  function setStep(value) {
+    stepMs = Math.min(MAX_STEP, Math.max(MIN_STEP, value));
+    document.documentElement.style.setProperty("--fade", Math.min(160, stepMs * 0.8) + "ms");
+    stepval.textContent = stepMs + " ms";
+    tRate.textContent = (1000 / stepMs).toFixed(1).replace(".", ",");
+    faster.disabled = stepMs <= MIN_STEP;
+    slower.disabled = stepMs >= MAX_STEP;
+    save();
+  }
+
+  function setMode(next) {
+    mode = next;
+    display.setAttribute("data-mode", mode);
+    Array.prototype.forEach.call(document.querySelectorAll("#modes button"), function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    });
+    if (mode !== "hidden") { secsGroup.classList.remove("collapsed"); }
+    fitSolo();
+    save();
+  }
+
+  function save() {
+    try { localStorage.setItem("segclock", JSON.stringify({ mode: mode, stepMs: stepMs })); }
+    catch (e) { /* tryb prywatny albo zablokowane dane witryny */ }
+  }
+
+  function restore() {
+    try {
+      var raw = JSON.parse(localStorage.getItem("segclock") || "null");
+      if (!raw) { return; }
+      if (["inline", "below", "hidden"].indexOf(raw.mode) >= 0) { mode = raw.mode; }
+      if (typeof raw.stepMs === "number") {
+        stepMs = Math.min(MAX_STEP, Math.max(MIN_STEP, raw.stepMs));
+      }
+    } catch (e) { /* brak zapisu albo uszkodzony - zostaja wartosci domyslne */ }
+  }
+
+  var exitSolo = document.getElementById("exitSolo");
+  var face = document.querySelector(".face");
+
+  /*
+   * Szerokosc i wysokosc ukladu w jednostkach --dh, liczone ze zmiennych
+   * --u-* zapisanych w CSS. Kazdy uklad ma inne proporcje, wiec zamiast
+   * zgadywac w vw/vh wyliczamy je wprost i skalujemy do pola wyswietlacza.
+   */
+  function metrics() {
+    var cs = getComputedStyle(display);
+    function u(name) { return parseFloat(cs.getPropertyValue(name)) || 0; }
+
+    var D = u("--u-digit"), C = u("--u-colon"), G = u("--u-gap");
+    var S = u("--u-sec"), B = u("--u-break");
+
+    var pair = 2 * D + G;               // grupa dwoch cyfr
+    var hm = 2 * pair + C + 2 * G;      // "HH:MM"
+
+    if (mode === "inline") { return { w: 3 * pair + 2 * C + 4 * G, h: 1 }; }
+    if (mode === "below")  { return { w: Math.max(hm, 2 * D * S + G), h: 1 + B + S }; }
+
+    // hidden: zanim sekundy zgasna do konca, wciaz zajmuja swoje miejsce
+    if (secsGroup.classList.contains("collapsed")) { return { w: hm, h: 1 }; }
+    return { w: 3 * pair + C + 3 * G, h: 1 };
+  }
+
+  function fitSolo() {
+    if (!document.body.classList.contains("solo")) {
+      display.style.removeProperty("--dh");
+      return;
+    }
+    var cs = getComputedStyle(face);
+    var w = face.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var h = face.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    var m = metrics();
+    // 1% luzu: zaokraglenia nie moga obcinac krawedzi, a poswiata segmentow
+    // wychodzi pare pikseli poza ich obrys
+    var dh = Math.min(w / m.w, h / m.h) * 0.99;
+    if (dh > 0) { display.style.setProperty("--dh", dh.toFixed(2) + "px"); }
+  }
+
+  /* Prawdziwy pelny ekran, jesli osadzenie na to pozwala. Gdy nie - solo dziala tak czy tak. */
+  function wantFullscreen(on) {
+    try {
+      if (on && document.fullscreenEnabled && !document.fullscreenElement) {
+        var enter = document.documentElement.requestFullscreen();
+        if (enter && enter.catch) { enter.catch(function () {}); }
+      } else if (!on && document.fullscreenElement) {
+        var leave = document.exitFullscreen();
+        if (leave && leave.catch) { leave.catch(function () {}); }
+      }
+    } catch (e) { /* zablokowany fullscreen nie moze przerwac przejscia w solo */ }
+  }
+
+  /* Widok "tylko zegar" jest celowo nietrwaly - odswiezenie wraca do pelnej strony. */
+  function setSolo(on) {
+    document.body.classList.toggle("solo", on);
+    exitSolo.hidden = !on;
+    wantFullscreen(on);
+    fitSolo();
+    if (on) { exitSolo.focus(); } else { document.getElementById("solo").focus(); }
+  }
+
+  document.getElementById("solo").addEventListener("click", function () { setSolo(true); });
+  exitSolo.addEventListener("click", function () { setSolo(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && document.body.classList.contains("solo")) { setSolo(false); }
+  });
+
+  window.addEventListener("resize", fitSolo);
+  document.addEventListener("fullscreenchange", function () {
+    // wyjscie z pelnego ekranu klawiszem przegladarki ma tez konczyc solo
+    if (!document.fullscreenElement && document.body.classList.contains("solo")) { setSolo(false); }
+    else { fitSolo(); }
+  });
+
+  document.getElementById("modes").addEventListener("click", function (e) {
+    var btn = e.target.closest("button");
+    if (btn) { setMode(btn.dataset.mode); }
+  });
+  faster.addEventListener("click", function () { setStep(stepMs - DELTA); });
+  slower.addEventListener("click", function () { setStep(stepMs + DELTA); });
+
+  document.body.classList.add("booting");
+  restore();
+  build();
+  setMode(mode);
+  setStep(stepMs);
+
+  /* Start od poprawnej godziny - efekt pokazuje sie dopiero przy zmianach. */
+  refreshWanted();
+  for (var i = 0; i < TOTAL; i++) {
+    shown[i] = wanted[i];
+    lit[i].classList.toggle("on", shown[i]);
+  }
+  syncCollapse();
+
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () { document.body.classList.remove("booting"); });
+  });
+
+  tick();
+</script>
